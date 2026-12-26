@@ -142,8 +142,11 @@ class SessionState:
 _SESSIONS: dict[str, SessionState] = {}
 
 
-def reset_router_sessions() -> None:
-    _SESSIONS.clear()
+def reset_router_sessions(session_id: str | None = None) -> None:
+    if session_id is None:
+        _SESSIONS.clear()
+    else:
+        _SESSIONS.pop(session_id, None)
 
 
 def get_session(
