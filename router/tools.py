@@ -235,14 +235,13 @@ TRANSACTION_SCHEMA = _schema(
     "transaction_agent",
     "Hand the conversation to the platform agent for writes such as creating a quote. Pass the user's words through. Do not collect quote fields yourself.",
     {
-        "session_id": {"type": "string", "description": "Conversation session id."},
         "message": {"type": "string", "description": "The user's natural-language message, unchanged."},
         "context": {
             "type": "object",
             "description": "Optional customer_id, user_id, and tenant_id from the session.",
         },
     },
-    ["session_id", "message"],
+    ["message"],
 )
 
 

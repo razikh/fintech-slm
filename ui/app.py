@@ -378,8 +378,8 @@ def chat(payload: ChatRequest) -> dict[str, Any]:
 
 @app.post("/api/reset")
 def reset(payload: ResetRequest) -> dict[str, Any]:
-    reset_router_sessions()
-    reset_sessions()
+    reset_router_sessions(payload.session_id)
+    reset_sessions(payload.session_id)
     return {"ok": True, "session_id": payload.session_id or str(uuid.uuid4())}
 
 
