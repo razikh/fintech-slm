@@ -29,11 +29,11 @@ EXPLAIN_SCHEMA = {
                 "metric": {"type": "string", "enum": list(METRICS), "description": "billable_units for usage; billable_amount for bills or dollars."},
                 "current_period": {
                     "type": "string",
-                    "description": "last_month, last_quarter, YYYY-MM, or 'YYYY-MM-DD to YYYY-MM-DD'.",
+                    "description": "last_month, last_quarter, this_quarter, YYYY-MM, or 'YYYY-MM-DD to YYYY-MM-DD'.",
                 },
                 "previous_period": {
                     "type": "string",
-                    "description": "Optional. Defaults to the period just before current_period.",
+                    "description": "Optional. Defaults to the period just before current_period. Must end before current_period starts.",
                 },
                 "break_down_by": {"type": "string", "enum": list(DIMENSIONS)},
                 "filters": {"type": "object", "description": "Optional: customer, agent, plan, event_type."},
@@ -90,6 +90,8 @@ def explain_change(
         )
     except ValueError as exc:
         return {"error": str(exc)}
+    if previous["end"] >= current["start"]:
+        return {"error": "previous_period must end before current_period starts."}
 
     totals: list[dict[str, float]] = []
     definition = ""

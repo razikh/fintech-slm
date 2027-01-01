@@ -149,6 +149,7 @@ def test_router_registers_tool_after_existing_tools() -> None:
         "query_data",
         "list_metrics",
         "get_metric",
+        "compare_metric",
         "explain_change",
         "forecast_usage",
         "recommend_products",

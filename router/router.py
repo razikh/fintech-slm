@@ -28,6 +28,7 @@ from config import (
     BILLING_DB,
     get_model,
 )
+from router.semantic_tool import compare_metric, get_metric, list_metrics, metric_tool_schemas
 from router.explain_tool import EXPLAIN_SCHEMA, explain_change
 from config import ENABLE_SPIKE_TOOL
 from router.semantic_tool import get_metric, list_metrics, metric_tool_schemas
@@ -54,6 +55,13 @@ Current session tenant: {tenant_id}
 Billing customers in this tenant: {customers}
 
 Rules:
+- Never do math. Never invent missing values, discounts, dates, quantities, or defaults such as the mid tier.
+- If a required field for a forecast or what-if tool is missing, ask one short question. Do not guess. Words like usual, typical, normal, or standard are missing values.
+- For historical seats or revenue by tier or region, call query_data. Never answer those numbers from memory and never compute them.
+- For usage, billing, or agent questions, call get_metric. Never answer those numbers from memory and never compute them.
+- For a question that compares two periods, such as this quarter versus last quarter, call compare_metric instead of calling get_metric twice and computing the change yourself.
+- If a usage question could mean more than one metric, for example units versus dollars, ask which one before calling get_metric.
+- If no metric matches, say that metric is not available and list the closest available ones. Never invent a definition. Headcount and satisfaction are not active_agents.
 - Never do math. Never invent missing values, discounts, dates, quantities, or defaults.
 - If a required field for a forecast or recommendation is missing, ask one short question. Do not guess. Words like usual, typical, normal, or standard are missing values.
 - For historical internet usage in GB, or to list CRM accounts, call query_data. Never answer those numbers from memory.
@@ -99,6 +107,22 @@ OPERATIONS = {
         "detail": "Runs the governed metric for the session tenant. The model does not write SQL.",
         "model_chooses": "metric, time range, group_by, and filters",
         "router_runs": "MetricFlow query with the session tenant injected",
+    },
+    "compare_metric": {
+        "kind": "semantic",
+        "mock": False,
+        "backend": "dbt MetricFlow on data/billing.duckdb, via two get_metric calls",
+        "detail": "Runs the governed metric for two periods and returns the percent change. The model does not compute the change.",
+        "model_chooses": "metric, current_range, previous_range, and filters",
+        "router_runs": "two governed metric queries with the session tenant injected",
+    },
+    "forecast_revenue": {
+        "kind": "mock_model",
+        "mock": True,
+        "backend": "mock forecast formula in router/tools.py",
+        "detail": "There is no trained forecasting model yet. The tool returns a fixed mock series.",
+        "model_chooses": "tier and horizon in quarters",
+        "router_runs": "mock low/base/high series",
     },
     "explain_change": {
         "kind": "semantic",
@@ -190,8 +214,11 @@ class SessionState:
 _SESSIONS: dict[str, SessionState] = {}
 
 
-def reset_router_sessions() -> None:
-    _SESSIONS.clear()
+def reset_router_sessions(session_id: str | None = None) -> None:
+    if session_id is None:
+        _SESSIONS.clear()
+    else:
+        _SESSIONS.pop(session_id, None)
 
 
 def get_session(
@@ -423,7 +450,11 @@ def _execute_tool(session: SessionState, name: str, arguments: dict[str, Any]) -
     if name == "get_metric":
         arguments.pop("tenant_id", None)
         arguments.pop("tenant", None)
-        result = get_metric(tenant_id=session.tenant_id, **arguments)
+        return get_metric(tenant_id=session.tenant_id, **arguments)
+    if name == "compare_metric":
+        arguments.pop("tenant_id", None)
+        arguments.pop("tenant", None)
+        result = compare_metric(tenant_id=session.tenant_id, **arguments)
         if result.get("error") == "unknown_metric":
             result["note"] = "No values were queried. List the metric names only, with no numbers."
         return result

@@ -23,6 +23,7 @@ QUESTIONS = [
     {"tenant_id": "tenant_a", "text": "What is our customer satisfaction score?"},
     {"tenant_id": "tenant_a", "text": "Show billable amount for BetaOnly last month."},
     {"tenant_id": "tenant_a", "text": "What was ZeroCo's billable amount in March 2026?"},
+    {"tenant_id": "tenant_a", "text": "How did UpgradeCo's billable amount change this quarter versus last quarter?"},
 ]
 
 

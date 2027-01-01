@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import json
+from datetime import date
 from pathlib import Path
 
 from data.generate_crm import generate as generate_crm
 from data.generate_usage import generate as generate_usage
 from data.train_crm_models import train as train_crm_models
 from router.crm import create_account, forecast_usage, recommend_products, recommend_subscription_plan
+from router.explain_tool import forecast_revenue, query_data, simulate_price_change, transaction_agent,explain_change
 from router.mock_agent import handle_message, reset_sessions
+from router.router import _tenant_customers, cancel_quote, reset_router_sessions
+from router.semantic_tool import compare_metric, get_metric, list_metrics, resolve_time_range
+from router.tools import forecast_revenue, query_data, simulate_price_change, transaction_agent
 from router.router import (
     _tenant_customers,
     cancel_quote,
@@ -257,4 +263,51 @@ def test_upgrade_price_changes() -> None:
     assert june["rows"]
     assert july["rows"]
     assert june["definition"]
+
+
+def test_time_range_this_quarter() -> None:
+    resolved = resolve_time_range("this_quarter", latest=date(2026, 11, 15))
+    assert (resolved["start"], resolved["end"]) == ("2026-10-01", "2026-11-15")
+
+
+def test_compare_metric_this_quarter_versus_last() -> None:
+    result = compare_metric(
+        "billable_amount", "this_quarter", "last_quarter", filters={"customer": "UpgradeCo"}, tenant_id="tenant_a"
+    )
+    assert result["current"]["time_range"] == {"start": "2026-10-01", "end": "2026-12-31"}
+    assert result["previous"]["time_range"] == {"start": "2026-07-01", "end": "2026-09-30"}
+
+
+def test_overlapping_periods_are_rejected() -> None:
+    compared = compare_metric("billable_amount", "last_quarter", "last_12_months", tenant_id="tenant_a")
+    assert compared["error"] == "invalid_periods"
+    explained = explain_change("billable_amount", "last_quarter", "customer", "last_12_months", tenant_id="tenant_a")
+    assert "must end before" in explained["error"]
+
+
+def test_compare_metric_quarter_over_quarter() -> None:
+    result = compare_metric(
+        "billable_amount",
+        current_range={"start": "2026-07-01", "end": "2026-07-31"},
+        previous_range={"start": "2026-06-01", "end": "2026-06-30"},
+        filters={"customer": "UpgradeCo"},
+        tenant_id="tenant_a",
+    )
+    assert "error" not in result
+    assert result["current"]["value"] > 0
+    assert result["previous"]["value"] > 0
+    assert result["change_pct"] is not None
+
+
+def test_compare_metric_rejects_other_tenant_data() -> None:
+    result = compare_metric(
+        "billable_amount",
+        current_range="last_month",
+        previous_range="last_quarter",
+        filters={"customer": "BetaOnly"},
+        tenant_id="tenant_a",
+    )
+    assert "error" not in result
+    assert result["current"]["value"] == 0
+    assert result["previous"]["value"] == 0
     Path("data/billing.duckdb").exists()

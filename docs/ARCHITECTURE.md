@@ -56,6 +56,10 @@ This prototype uses application context and a semantic layer. It does not use a 
 | `query_data` | `data/crm.sqlite` | Real query |
 | `list_metrics` | dbt metric catalog | Real catalog read |
 | `get_metric` | MetricFlow on `data/billing.duckdb` | Real governed query |
+| `compare_metric` | Two `get_metric` calls on `data/billing.duckdb` | Real governed query |
+| `forecast_revenue` | Formula in `router/tools.py` | Mock |
+| `simulate_price_change` | Formula in `router/tools.py` | Mock |
+| `transaction_agent` | `router/mock_agent.py` | Mock quote agent |
 | `find_usage_spikes` | SQL on `fct_usage` in `data/billing.duckdb` | Real spike check |
 | `forecast_usage` | `data/crm_models/forecast.joblib` | Trained model |
 | `recommend_products` | `data/crm_models/product_recommender.joblib` | Trained model |

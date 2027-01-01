@@ -40,8 +40,11 @@ class QuoteSession(BaseModel):
 _SESSIONS: dict[str, QuoteSession] = {}
 
 
-def reset_sessions() -> None:
-    _SESSIONS.clear()
+def reset_sessions(session_id: str | None = None) -> None:
+    if session_id is None:
+        _SESSIONS.clear()
+    else:
+        _SESSIONS.pop(session_id, None)
 
 
 def get_session(session_id: str) -> QuoteSession:

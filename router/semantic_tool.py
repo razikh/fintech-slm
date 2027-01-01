@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from config import ANALYTICS_DIR, BILLING_DB, DBT_VENV, METRIC_ENGINE, ROOT
 
 ALLOWED_FILTERS = {"customer", "agent", "plan", "event_type"}
-RELATIVE_RANGES = {"last_month", "last_quarter", "last_12_months", "month_to_date"}
+RELATIVE_RANGES = {"last_month", "last_quarter", "this_quarter", "last_12_months", "month_to_date"}
 GROUP_COLUMNS = {
     "tenant": "tenant_id",
     "customer": "customer_id",
@@ -134,7 +134,7 @@ def metric_tool_schemas() -> list[dict[str, Any]]:
             "description": (
                 "Look up a governed usage or billing metric. Never write SQL and never invent a definition. "
                 f"Valid metrics: {descriptions}. "
-                "time_range is required and may be last_month, last_quarter, last_12_months, month_to_date, "
+                "time_range is required and may be last_month, last_quarter, this_quarter, last_12_months, month_to_date, "
                 "or an object with start and end dates. The tool resolves relative dates. "
                 "Do not pass tenant_id; the session tenant is applied automatically."
             ),
@@ -160,7 +160,36 @@ def metric_tool_schemas() -> list[dict[str, Any]]:
             },
         },
     }
-    return [list_schema, get_schema]
+    compare_schema = {
+        "type": "function",
+        "function": {
+            "name": "compare_metric",
+            "description": (
+                "Compare a governed usage or billing metric between two time periods, for example this quarter "
+                "versus last quarter. Never write SQL and never compute the change yourself. "
+                f"Valid metrics: {descriptions}. "
+                "current_range and previous_range each follow the same rules as get_metric's time_range: "
+                "last_month, last_quarter, this_quarter, last_12_months, month_to_date, or an object with start and end dates. "
+                "For this quarter versus last quarter, use this_quarter and last_quarter. "
+                "previous_range must end before current_range starts. "
+                "Do not pass tenant_id; the session tenant is applied automatically."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "metric": {"type": "string", "enum": names, "description": "Exact metric name from the catalog."},
+                    "current_range": {"description": "Required. The more recent period."},
+                    "previous_range": {"description": "Required. The period to compare against."},
+                    "filters": {
+                        "type": "object",
+                        "description": "Optional filters: customer, agent, plan, event_type. Applied to both periods.",
+                    },
+                },
+                "required": ["metric", "current_range", "previous_range"],
+            },
+        },
+    }
+    return [list_schema, get_schema, compare_schema]
 
 
 def dataset_latest_date() -> date:
@@ -251,6 +280,9 @@ def resolve_time_range(time_range: str | dict[str, Any], latest: date | None = N
                 start_month = (quarter - 1) * 3 + 1
                 start = date(latest.year, start_month, 1)
                 end = _month_end(date(latest.year, start_month + 2, 1))
+        elif relative == "this_quarter":
+            start = date(latest.year, (latest.month - 1) // 3 * 3 + 1, 1)
+            end = latest
         elif relative == "last_12_months":
             end = latest
             start = _add_months(date(latest.year, latest.month, 1), -11)
@@ -614,6 +646,47 @@ def get_metric(
         "rows": rows,
         "row_count": len(rows),
         "source": source,
+        "tenant_id": tenant_id,
+    }
+
+
+def compare_metric(
+    metric: str,
+    current_range: str | dict[str, Any],
+    previous_range: str | dict[str, Any],
+    filters: dict[str, Any] | None = None,
+    tenant_id: str | None = None,
+) -> dict[str, Any]:
+    """Run get_metric for two periods and return both values plus the percent change.
+
+    Reuses get_metric for each period, so tenant scoping, catalog validation, and
+    time-range resolution all go through the same governed path.
+    """
+    current = get_metric(metric=metric, time_range=current_range, filters=filters, tenant_id=tenant_id)
+    if current.get("error"):
+        return current
+    previous = get_metric(metric=metric, time_range=previous_range, filters=filters, tenant_id=tenant_id)
+    if previous.get("error"):
+        return previous
+    if previous["time_range"]["end"] >= current["time_range"]["start"]:
+        return {
+            "error": "invalid_periods",
+            "message": "previous_range must end before current_range starts.",
+            "current_range": current["time_range"],
+            "previous_range": previous["time_range"],
+        }
+
+    current_value = current["rows"][0]["value"] if current["rows"] else 0.0
+    previous_value = previous["rows"][0]["value"] if previous["rows"] else 0.0
+    change_pct = ((current_value - previous_value) / previous_value * 100) if previous_value else None
+
+    return {
+        "metric": metric,
+        "definition": current["definition"],
+        "current": {"time_range": current["time_range"], "value": current_value},
+        "previous": {"time_range": previous["time_range"], "value": previous_value},
+        "change_pct": change_pct,
+        "source": current["source"],
         "tenant_id": tenant_id,
     }
 
